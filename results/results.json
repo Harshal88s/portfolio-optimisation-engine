@@ -1,0 +1,133 @@
+{
+  "universe": [
+    "RELIANCE",
+    "TCS",
+    "HDFCBANK",
+    "INFY",
+    "ICICIBANK",
+    "HINDUNILVR",
+    "ITC",
+    "LT",
+    "BHARTIARTL",
+    "SUNPHARMA"
+  ],
+  "risk_free": 0.065,
+  "n_portfolios": 25000,
+  "seed": 42,
+  "in_sample": [
+    "2021-12-02",
+    "2025-11-28"
+  ],
+  "out_of_sample": [
+    "2025-12-01",
+    "2026-12-10"
+  ],
+  "weights": {
+    "Max-Sharpe": {
+      "RELIANCE": 0.0382,
+      "TCS": 0.0168,
+      "HDFCBANK": 0.0041,
+      "INFY": 0.0001,
+      "ICICIBANK": 0.0067,
+      "HINDUNILVR": 0.0007,
+      "ITC": 0.2737,
+      "LT": 0.1506,
+      "BHARTIARTL": 0.2058,
+      "SUNPHARMA": 0.3032
+    },
+    "Min-Volatility": {
+      "RELIANCE": 0.0227,
+      "TCS": 0.0847,
+      "HDFCBANK": 0.0828,
+      "INFY": 0.0219,
+      "ICICIBANK": 0.1471,
+      "HINDUNILVR": 0.1831,
+      "ITC": 0.1722,
+      "LT": 0.0203,
+      "BHARTIARTL": 0.0494,
+      "SUNPHARMA": 0.2159
+    },
+    "Equal-Weight": {
+      "RELIANCE": 0.1,
+      "TCS": 0.1,
+      "HDFCBANK": 0.1,
+      "INFY": 0.1,
+      "ICICIBANK": 0.1,
+      "HINDUNILVR": 0.1,
+      "ITC": 0.1,
+      "LT": 0.1,
+      "BHARTIARTL": 0.1,
+      "SUNPHARMA": 0.1
+    }
+  },
+  "stats": {
+    "in_sample": {
+      "Max-Sharpe": {
+        "annual_return": 0.2652524370688798,
+        "annual_volatility": 0.13383780826568462,
+        "sharpe": 1.3399008759871687,
+        "max_drawdown": -0.16160556796173087,
+        "var_95_1d": 0.012239808199627784,
+        "es_95_1d": 0.01764914704314098
+      },
+      "Min-Volatility": {
+        "annual_return": 0.1704727994132229,
+        "annual_volatility": 0.11938894566870367,
+        "sharpe": 0.8340120444500823,
+        "max_drawdown": -0.16457442129997168,
+        "var_95_1d": 0.011212410796627324,
+        "es_95_1d": 0.015366313876422493
+      },
+      "Equal-Weight": {
+        "annual_return": 0.15682656424729546,
+        "annual_volatility": 0.12706784274627775,
+        "sharpe": 0.6987449763273278,
+        "max_drawdown": -0.14840593300233618,
+        "var_95_1d": 0.01242920385451297,
+        "es_95_1d": 0.016991099582259597
+      },
+      "Nifty 50": {
+        "annual_return": 0.11389439025114378,
+        "annual_volatility": 0.1371608643302621,
+        "sharpe": 0.38133401657224325,
+        "max_drawdown": -0.16465934060306964,
+        "var_95_1d": 0.01342728212997119,
+        "es_95_1d": 0.019525075916584953
+      }
+    },
+    "out_of_sample": {
+      "Max-Sharpe": {
+        "annual_return": -0.0466267606736287,
+        "annual_volatility": 0.1459802068204748,
+        "sharpe": -0.6996674816070164,
+        "max_drawdown": -0.1551808392560532,
+        "var_95_1d": 0.014741619888709395,
+        "es_95_1d": 0.019956714191875127
+      },
+      "Min-Volatility": {
+        "annual_return": -0.031064509594610157,
+        "annual_volatility": 0.1410224463872896,
+        "sharpe": -0.6145340789425309,
+        "max_drawdown": -0.18299607838719434,
+        "var_95_1d": 0.014530983877672564,
+        "es_95_1d": 0.01880377859884197
+      },
+      "Equal-Weight": {
+        "annual_return": -0.05251212591158305,
+        "annual_volatility": 0.14485935842738565,
+        "sharpe": -0.7489684626061274,
+        "max_drawdown": -0.2041120791187494,
+        "var_95_1d": 0.014355672266359492,
+        "es_95_1d": 0.018442402649411778
+      },
+      "Nifty 50": {
+        "annual_return": -0.018379862517628687,
+        "annual_volatility": 0.14699879147906592,
+        "sharpe": -0.4951992376073007,
+        "max_drawdown": -0.15560104443414757,
+        "var_95_1d": 0.015521890196717058,
+        "es_95_1d": 0.02003570874353113
+      }
+    }
+  }
+}
