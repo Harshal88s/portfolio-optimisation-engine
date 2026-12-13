@@ -1,6 +1,11 @@
-"""Run the full study: download prices, simulate portfolios in-sample, test them out-of-sample, save results.
+"""Run the full study and rewrite results/ (tables, JSON and the three charts).
 
     python run.py
+
+1. Static split: fit Monte Carlo max-Sharpe / min-volatility weights once on the in-sample period,
+   then hold them (rebalanced monthly, 0.1% cost) through the out-of-sample year.
+2. Walk-forward: every month, re-fit on the trailing 252 trading days and trade to the new weights,
+   paying 0.1% of the value traded. Every walk-forward return is out of sample.
 """
 import json
 from pathlib import Path
@@ -8,27 +13,65 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
-from poe.backtest import portfolio_returns, split
+from poe.backtest import annual_turnover, fixed_weight_backtest, split, walk_forward
 from poe.data import load_prices
-from poe.metrics import daily_returns, summary
+from poe.metrics import TRADING_DAYS, annual_return, daily_returns, drawdown_series, rolling_sharpe, summary
 from poe.optimiser import best_portfolios, simulate
 
 TICKERS = ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS",
            "HINDUNILVR.NS", "ITC.NS", "LT.NS", "BHARTIARTL.NS", "SUNPHARMA.NS"]
 BENCHMARK = "^NSEI"                  # Nifty 50 index (price index, excludes dividends)
 START, END = "2021-12-01", "2026-12-11"
-TEST_START = "2025-12-01"            # last ~12 months are held out
+TEST_START = "2025-12-01"            # last ~12 months are held out for the static test
 RISK_FREE = 0.065                    # assumed annual risk-free rate (approx. 91-day T-bill yield)
 N_PORTFOLIOS, SEED = 25_000, 42
+COST = 0.001                         # 0.1% of the value traded, charged at every rebalance
+LOOKBACK = 252                       # walk-forward training window (trading days, ~1 year)
+ROLLING = 252                        # window of the rolling-Sharpe chart
 
 ROOT = Path(__file__).parent
 OUT = ROOT / "results"
+COLORS = {"Max-Sharpe": "#257de0", "Min-Volatility": "#f47230", "Equal-Weight": "#00b894", "Nifty 50": "#666666"}
+INK, INK_2, GRID = "#191919", "#666666", "#e5e7eb"
 
 
-def pct(x):
-    return f"{x * 100:.1f}%"
+def pct(x, d=1):
+    return f"{x * 100:.{d}f}%"
+
+
+def fmt_date(d):
+    return pd.Timestamp(d).strftime("%d %b %Y")
+
+
+def style(ax):
+    ax.grid(True, color=GRID, lw=0.8)
+    ax.set_axisbelow(True)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    for side in ("left", "bottom"):
+        ax.spines[side].set_color("#9ca3af")
+    ax.tick_params(colors=INK_2, labelsize=9)
+    ax.title.set_color(INK)
+
+
+def label_line_ends(ax, series: dict, fmt):
+    """Direct labels at the right end of each line, nudged apart vertically so they do not overlap."""
+    lo, hi = ax.get_ylim()
+    gap = (hi - lo) * 0.06
+    placed = None
+    for y, k in sorted((s.iloc[-1], k) for k, s in series.items()):
+        y_txt = y if placed is None else max(y, placed + gap)
+        placed = y_txt
+        x = series[k].index[-1]
+        ax.annotate(f"{k}  {fmt(y)}", xy=(x, y), xytext=(x + pd.Timedelta(days=8), y_txt),
+                    textcoords="data", va="center", fontsize=8.5, color=INK)
+
+
+def stats_row(r: pd.Series) -> dict:
+    return summary(r, RISK_FREE)
 
 
 def main():
@@ -36,49 +79,189 @@ def main():
     prices = load_prices(TICKERS, START, END, ROOT / "data" / "nse_prices.csv")
     bench = load_prices([BENCHMARK], START, END, ROOT / "data" / "nifty50.csv").iloc[:, 0]
     rets = daily_returns(prices)
-    bench_rets = daily_returns(bench.to_frame()).iloc[:, 0]
+    bench_rets = daily_returns(bench.to_frame()).iloc[:, 0].reindex(rets.index).fillna(0.0)
     train, test = split(rets, TEST_START)
+    assets = list(rets.columns)
+    equal = pd.Series(1 / len(assets), index=assets)
 
+    # ---- 1. Static split: fit once in-sample, hold out of sample -------------------------------------
     table = simulate(train, N_PORTFOLIOS, RISK_FREE, SEED)
-    picks = best_portfolios(table, list(rets.columns))
-    equal = pd.Series(1 / rets.shape[1], index=rets.columns)
-    strategies = {"Max-Sharpe": picks["max_sharpe"], "Min-Volatility": picks["min_volatility"], "Equal-Weight": equal}
-
-    report = {"universe": list(rets.columns), "risk_free": RISK_FREE, "n_portfolios": N_PORTFOLIOS, "seed": SEED,
-              "in_sample": [str(train.index[0].date()), str(train.index[-1].date())],
-              "out_of_sample": [str(test.index[0].date()), str(test.index[-1].date())],
-              "weights": {k: v.round(4).to_dict() for k, v in strategies.items()}, "stats": {}}
+    picks = best_portfolios(table, assets)
+    static_w = {"Max-Sharpe": picks["max_sharpe"], "Min-Volatility": picks["min_volatility"], "Equal-Weight": equal}
+    static = {"in_sample": {}, "out_of_sample": {}}
+    static_series = {"in_sample": {}, "out_of_sample": {}}
     for period, data in (("in_sample", train), ("out_of_sample", test)):
-        report["stats"][period] = {k: summary(portfolio_returns(data, w), RISK_FREE) for k, w in strategies.items()}
-        b = bench_rets.reindex(data.index).dropna()
-        report["stats"][period]["Nifty 50"] = summary(b, RISK_FREE)
+        for k, w in static_w.items():
+            static_series[period][k] = fixed_weight_backtest(data, w, COST)["net"]
+        static_series[period]["Nifty 50"] = bench_rets.loc[data.index]
+        static[period] = {k: stats_row(s) for k, s in static_series[period].items()}
+
+    # ---- 2. Walk-forward: re-fit monthly on the trailing year, trade with costs ----------------------
+    cache = {}
+
+    def mc_picks(window):
+        key = window.index[-1]
+        if key not in cache:
+            cache[key] = best_portfolios(simulate(window, N_PORTFOLIOS, RISK_FREE, SEED), assets)
+        return cache[key]
+
+    weight_fns = {"Max-Sharpe": lambda w: mc_picks(w)["max_sharpe"],
+                  "Min-Volatility": lambda w: mc_picks(w)["min_volatility"],
+                  "Equal-Weight": lambda w: equal}
+    wf = {k: walk_forward(rets, fn, LOOKBACK, COST, RISK_FREE) for k, fn in weight_fns.items()}
+    wf_index = wf["Max-Sharpe"]["net"].index
+    n_days = len(wf_index)
+    wf_net = {k: v["net"] for k, v in wf.items()}
+    wf_net["Nifty 50"] = bench_rets.loc[wf_index]
+
+    wf_stats = {}
+    for k, s in wf_net.items():
+        row = stats_row(s)
+        if k in wf:
+            row["gross_return"] = annual_return(wf[k]["gross"])
+            row["annual_turnover"] = annual_turnover(wf[k]["turnover"], n_days)
+            row["avg_fit_sharpe"] = float(wf[k]["fit_sharpe"].mean())
+        else:
+            row["gross_return"], row["annual_turnover"], row["avg_fit_sharpe"] = row["annual_return"], 0.0, float("nan")
+        row["cost_drag"] = row["gross_return"] - row["annual_return"]
+        wf_stats[k] = row
+    wf_holdout = {k: stats_row(s.loc[TEST_START:]) for k, s in wf_net.items()}
+
+    # ---- Save JSON ---------------------------------------------------------------------------------
+    report = {
+        "universe": assets, "risk_free": RISK_FREE, "n_portfolios": N_PORTFOLIOS, "seed": SEED,
+        "cost_per_unit_traded": COST, "lookback_days": LOOKBACK, "rebalance": "first trading day of each month",
+        "in_sample": [str(train.index[0].date()), str(train.index[-1].date())],
+        "out_of_sample": [str(test.index[0].date()), str(test.index[-1].date())],
+        "walk_forward": [str(wf_index[0].date()), str(wf_index[-1].date())],
+        "n_walk_forward_rebalances": len(wf["Max-Sharpe"]["targets"]),
+        "static_weights": {k: v.round(4).to_dict() for k, v in static_w.items()},
+        "latest_walk_forward_weights": {k: v["targets"].iloc[-1].round(4).to_dict() for k, v in wf.items()},
+        "static": static, "walk_forward_full": wf_stats, "walk_forward_holdout_year": wf_holdout,
+    }
     (OUT / "results.json").write_text(json.dumps(report, indent=2, default=float))
 
-    # Efficient-frontier scatter of the simulated portfolios
-    fig, ax = plt.subplots(figsize=(8, 5))
-    sc = ax.scatter(table["volatility"], table["return"], c=table["sharpe"], s=3, cmap="viridis")
-    for name, w, marker in (("Max-Sharpe", picks["max_sharpe"], "*"), ("Min-Volatility", picks["min_volatility"], "D")):
-        row = table.loc[(table[list(rets.columns)] == w.values).all(axis=1)].iloc[0]
-        ax.scatter(row["volatility"], row["return"], marker=marker, s=200, c="red", edgecolors="k", label=name)
-    fig.colorbar(sc, label="Sharpe ratio")
-    ax.set(xlabel="Annual volatility", ylabel="Annual expected return",
-           title=f"{N_PORTFOLIOS:,} random portfolios (in-sample {report['in_sample'][0]} to {report['in_sample'][1]})")
-    ax.legend(); fig.tight_layout(); fig.savefig(OUT / "efficient_frontier.png", dpi=150); plt.close(fig)
+    # ---- Markdown tables (pasted into the README) --------------------------------------------------
+    names = ["Max-Sharpe", "Min-Volatility", "Equal-Weight", "Nifty 50"]
+    md = [f"**In-sample vs out-of-sample** (in-sample {fmt_date(train.index[0])} to {fmt_date(train.index[-1])}; "
+          f"out-of-sample {fmt_date(test.index[0])} to {fmt_date(test.index[-1])})", "",
+          "| Portfolio | Sharpe: in-sample | Sharpe: out-of-sample, static | Sharpe: out-of-sample, walk-forward "
+          "| CAGR: in-sample | CAGR: OOS static | CAGR: OOS walk-forward | Max DD: in-sample | Max DD: OOS static "
+          "| Max DD: OOS walk-forward |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
+    for k in names:
+        a, b, c = static["in_sample"][k], static["out_of_sample"][k], wf_holdout[k]
+        md.append(f"| {k} | {a['sharpe']:.2f} | {b['sharpe']:.2f} | {c['sharpe']:.2f} | {pct(a['annual_return'])} "
+                  f"| {pct(b['annual_return'])} | {pct(c['annual_return'])} | {pct(a['max_drawdown'])} "
+                  f"| {pct(b['max_drawdown'])} | {pct(c['max_drawdown'])} |")
+    md += ["", f"**Walk-forward, full period** ({fmt_date(wf_index[0])} to {fmt_date(wf_index[-1])}, "
+               f"{report['n_walk_forward_rebalances']} monthly rebalances, all out of sample)", "",
+           "| Portfolio | CAGR before costs | CAGR after 0.1% costs | Cost drag | Volatility | Sharpe (net) "
+           "| Avg in-sample Sharpe at fit | Max drawdown | 1-day VaR 95% | 1-day ES 95% | Traded per year |",
+           "|---|---|---|---|---|---|---|---|---|---|---|"]
+    for k in names:
+        s = wf_stats[k]
+        fit = "n/a" if np.isnan(s["avg_fit_sharpe"]) else f"{s['avg_fit_sharpe']:.2f}"
+        md.append(f"| {k} | {pct(s['gross_return'])} | {pct(s['annual_return'])} | {pct(s['cost_drag'], 2)} "
+                  f"| {pct(s['annual_volatility'])} | {s['sharpe']:.2f} | {fit} | {pct(s['max_drawdown'])} "
+                  f"| {pct(s['var_95_1d'])} | {pct(s['es_95_1d'])} | {pct(s['annual_turnover'], 0)} |")
+    md += ["", "**Static weights fitted on the in-sample period** (holdings of 0.5% or more)", "",
+           "| Portfolio | Weights |", "|---|---|"]
+    for k in ("Max-Sharpe", "Min-Volatility"):
+        w = static_w[k].sort_values(ascending=False)
+        md.append(f"| {k} | " + ", ".join(f"{a} {pct(v)}" for a, v in w.items() if v >= 0.005) + " |")
+    (OUT / "tables.md").write_text("\n".join(md) + "\n")
 
-    # Out-of-sample growth of Rs 1
-    fig, ax = plt.subplots(figsize=(8, 4.5))
-    for k, w in strategies.items():
-        (1 + portfolio_returns(test, w)).cumprod().plot(ax=ax, label=k)
-    (1 + bench_rets.reindex(test.index).dropna()).cumprod().plot(ax=ax, label="Nifty 50", ls="--", c="grey")
-    ax.set(title="Out-of-sample: growth of Rs 1 (weights fixed from in-sample period)", ylabel="Value", xlabel="")
-    ax.legend(); fig.tight_layout(); fig.savefig(OUT / "out_of_sample.png", dpi=150); plt.close(fig)
+    # ---- Chart 1: efficient frontier, with where the portfolios landed out of sample ---------------
+    mu_tr, mu_te = train.mean() * TRADING_DAYS, test.mean() * TRADING_DAYS
+    fig, ax = plt.subplots(figsize=(9, 5.6), dpi=100)
+    order = table["sharpe"].argsort().values
+    sc = ax.scatter(table["volatility"].values[order], table["return"].values[order],
+                    c=table["sharpe"].values[order], s=3, cmap="Greys", vmin=table["sharpe"].min() - 0.4, lw=0)
+    cbar = fig.colorbar(sc, ax=ax, pad=0.01)
+    cbar.set_label("In-sample Sharpe ratio of each random portfolio", color=INK_2, fontsize=9)
+    cbar.outline.set_visible(False)
+    ms = table.loc[table["sharpe"].idxmax()]
+    x_cml = np.linspace(0, table["volatility"].max() * 1.05, 50)
+    ax.plot(x_cml, RISK_FREE + ms["sharpe"] * x_cml, color=INK_2, lw=1, ls=":", zorder=2)
+    ax.annotate("Capital market line", xy=(x_cml[12], RISK_FREE + ms["sharpe"] * x_cml[12]), fontsize=8,
+                color=INK_2, xytext=(6, -10), textcoords="offset points")
+    for k, w in static_w.items():
+        cov_tr, cov_te = train.cov() * TRADING_DAYS, test.cov() * TRADING_DAYS
+        p_in = (np.sqrt(w @ cov_tr @ w), w @ mu_tr)
+        p_out = (np.sqrt(w @ cov_te @ w), w @ mu_te)
+        ax.annotate("", xy=p_out, xytext=p_in, arrowprops=dict(arrowstyle="-|>", color=COLORS[k], lw=1.4,
+                                                               shrinkA=6, shrinkB=6, alpha=0.8), zorder=4)
+        ax.scatter(*p_in, s=110, color=COLORS[k], edgecolor="white", lw=2, zorder=5, label=f"{k}: in-sample")
+        ax.scatter(*p_out, s=110, facecolor="white", edgecolor=COLORS[k], lw=2, zorder=5,
+                   label=f"{k}: out-of-sample")
+    vol_assets = np.sqrt(np.diag(train.cov() * TRADING_DAYS))
+    ax.scatter(vol_assets, mu_tr, s=18, color=INK, zorder=3)
+    for a, x, y in zip(assets, vol_assets, mu_tr):
+        nudge = {"HDFCBANK": (-4, -11, "right")}.get(a, (4, 3, "left"))
+        ax.annotate(a, (x, y), xytext=nudge[:2], textcoords="offset points", fontsize=7.5, color=INK_2, ha=nudge[2])
+    ax.axhline(0, color="#9ca3af", lw=0.8)
+    ax.xaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0, decimals=0))
+    ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0, decimals=0))
+    ax.set_xlim(0, max(vol_assets.max(), table["volatility"].max()) * 1.08)
+    ax.set_xlabel("Annual volatility", color=INK_2)
+    ax.set_ylabel("Annual expected return (arithmetic)", color=INK_2)
+    ax.set_title(f"Efficient frontier: {N_PORTFOLIOS:,} random portfolios fitted {fmt_date(train.index[0])} to "
+                 f"{fmt_date(train.index[-1])}\nArrows: where the same weights landed out of sample "
+                 f"({fmt_date(test.index[0])} to {fmt_date(test.index[-1])})", fontsize=10.5, loc="left")
+    style(ax)
+    ax.legend(fontsize=7.5, frameon=False, loc="upper left", ncol=1)
+    fig.tight_layout()
+    fig.savefig(OUT / "efficient_frontier.png", dpi=170)
+    plt.close(fig)
 
-    for period in ("in_sample", "out_of_sample"):
-        print(f"\n{period} {report[period][0]} to {report[period][1]}")
-        for k, s in report["stats"][period].items():
-            print(f"  {k:15s} return {pct(s['annual_return']):>7s}  vol {pct(s['annual_volatility']):>6s}  "
-                  f"Sharpe {s['sharpe']:5.2f}  maxDD {pct(s['max_drawdown']):>7s}  VaR95 {pct(s['var_95_1d'])}  ES95 {pct(s['es_95_1d'])}")
-    print("\nMax-Sharpe weights:", {k: pct(v) for k, v in picks["max_sharpe"].items() if v >= 0.005})
+    # ---- Chart 2: walk-forward growth of Rs 1 and drawdown -----------------------------------------
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(9, 6.4), dpi=100, sharex=True, height_ratios=[1.3, 1])
+    growth = {k: (1 + s).cumprod() for k, s in wf_net.items()}
+    dd = {k: drawdown_series(s) for k, s in wf_net.items()}
+    for k in names:
+        kw = dict(color=COLORS[k], lw=1.6, ls="--" if k == "Nifty 50" else "-", label=k)
+        ax1.plot(growth[k].index, growth[k].values, **kw)
+        ax2.plot(dd[k].index, dd[k].values, **kw)
+    ax1.axhline(1, color="#9ca3af", lw=0.8)
+    ax2.axhline(0, color="#9ca3af", lw=0.8)
+    for ax in (ax1, ax2):
+        ax.axvline(pd.Timestamp(TEST_START), color="#9ca3af", lw=0.8, ls=":")
+        style(ax)
+    ax1.annotate("Static hold-out year starts", xy=(pd.Timestamp(TEST_START), ax1.get_ylim()[0]), xytext=(-4, 6),
+                 textcoords="offset points", ha="right", fontsize=8, color=INK_2)
+    ax1.set_ylabel("Value of Rs 1 (after costs)", color=INK_2)
+    ax2.set_ylabel("Drawdown from peak", color=INK_2)
+    ax2.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0, decimals=0))
+    ax1.set_title(f"Walk-forward, monthly re-fit on trailing {LOOKBACK} days, {COST:.1%} cost per unit traded "
+                  f"({fmt_date(wf_index[0])} to {fmt_date(wf_index[-1])})", fontsize=10.5, loc="left")
+    ax1.set_xlim(wf_index[0], wf_index[-1] + pd.Timedelta(days=150))
+    label_line_ends(ax1, {k: growth[k] for k in names}, lambda v: f"Rs {v:.2f}")
+    label_line_ends(ax2, {k: dd[k] for k in names}, lambda v: pct(v))
+    ax1.legend(fontsize=8, frameon=False, loc="upper left", ncol=4)
+    fig.tight_layout()
+    fig.savefig(OUT / "drawdown.png", dpi=170)
+    plt.close(fig)
+
+    # ---- Chart 3: rolling Sharpe -------------------------------------------------------------------
+    fig, ax = plt.subplots(figsize=(9, 4.6), dpi=100)
+    roll = {k: rolling_sharpe(s, RISK_FREE, ROLLING).dropna() for k, s in wf_net.items()}
+    for k in names:
+        ax.plot(roll[k].index, roll[k].values, color=COLORS[k], lw=1.6, ls="--" if k == "Nifty 50" else "-", label=k)
+    ax.axhline(0, color="#9ca3af", lw=0.8)
+    ax.axvline(pd.Timestamp(TEST_START), color="#9ca3af", lw=0.8, ls=":")
+    style(ax)
+    ax.set_xlim(roll["Nifty 50"].index[0], roll["Nifty 50"].index[-1] + pd.Timedelta(days=110))
+    label_line_ends(ax, {k: roll[k] for k in names}, lambda v: f"{v:.2f}")
+    ax.set_ylabel(f"Sharpe ratio, trailing {ROLLING} days", color=INK_2)
+    ax.set_title(f"Rolling {ROLLING}-day Sharpe ratio of the walk-forward portfolios (after costs, risk-free "
+                 f"{RISK_FREE:.1%})", fontsize=10.5, loc="left")
+    ax.legend(fontsize=8, frameon=False, loc="lower left", ncol=2)
+    fig.tight_layout()
+    fig.savefig(OUT / "rolling_sharpe.png", dpi=170)
+    plt.close(fig)
+
+    print((OUT / "tables.md").read_text())
 
 
 if __name__ == "__main__":

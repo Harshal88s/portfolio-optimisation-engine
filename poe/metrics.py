@@ -47,3 +47,15 @@ def summary(r: pd.Series, risk_free: float) -> dict:
         "var_95_1d": var95,
         "es_95_1d": es95,
     }
+
+
+def drawdown_series(r: pd.Series) -> pd.Series:
+    """Daily distance below the running peak of the growth of 1 rupee (0 at a new high, negative otherwise)."""
+    wealth = (1 + r).cumprod()
+    return wealth / wealth.cummax() - 1
+
+
+def rolling_sharpe(r: pd.Series, risk_free: float, window: int = TRADING_DAYS) -> pd.Series:
+    """Annualised Sharpe ratio over a trailing window of ``window`` trading days."""
+    excess = r - risk_free / TRADING_DAYS
+    return excess.rolling(window).mean() / r.rolling(window).std() * np.sqrt(TRADING_DAYS)
