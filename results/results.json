@@ -111,26 +111,26 @@
       "Max-Sharpe": {
         "annual_return": 0.26227914972770017,
         "annual_volatility": 0.13382116674684227,
-        "sharpe": 1.322459273742066,
+        "sharpe": 1.3224592737420655,
         "max_drawdown": -0.16434995316972156,
         "var_95_1d": 0.012073914974386861,
-        "es_95_1d": 0.017680916776874535
+        "es_95_1d": 0.01768091677687454
       },
       "Min-Volatility": {
-        "annual_return": 0.16844097910957134,
-        "annual_volatility": 0.11931575008903264,
-        "sharpe": 0.8198795975671694,
-        "max_drawdown": -0.16537761379579108,
+        "annual_return": 0.16844097910957156,
+        "annual_volatility": 0.11931575008903265,
+        "sharpe": 0.8198795975671697,
+        "max_drawdown": -0.16537761379579086,
         "var_95_1d": 0.011257357526846921,
         "es_95_1d": 0.015353382882114401
       },
       "Equal-Weight": {
         "annual_return": 0.15426692522572805,
         "annual_volatility": 0.1268688013708331,
-        "sharpe": 0.6821747863428764,
-        "max_drawdown": -0.15047792146764216,
+        "sharpe": 0.6821747863428766,
+        "max_drawdown": -0.15047792146764227,
         "var_95_1d": 0.01233215703653885,
-        "es_95_1d": 0.01697703666345273
+        "es_95_1d": 0.016977036663452735
       },
       "Nifty 50": {
         "annual_return": 0.11389438989268963,
@@ -180,7 +180,7 @@
     "Max-Sharpe": {
       "annual_return": 0.16824207484962383,
       "annual_volatility": 0.15580748712461298,
-      "sharpe": 0.6590661625452227,
+      "sharpe": 0.6590661625452224,
       "max_drawdown": -0.275781729526003,
       "var_95_1d": 0.014297679503647949,
       "es_95_1d": 0.021758468179975607,
@@ -190,27 +190,27 @@
       "cost_drag": 0.006853894856516218
     },
     "Min-Volatility": {
-      "annual_return": 0.10414311152479905,
-      "annual_volatility": 0.11740198664931355,
-      "sharpe": 0.34896139388159486,
+      "annual_return": 0.10414311152479927,
+      "annual_volatility": 0.11740198664931353,
+      "sharpe": 0.34896139388159464,
       "max_drawdown": -0.2631826637547622,
       "var_95_1d": 0.011454569764175745,
       "es_95_1d": 0.015475113617456836,
       "gross_return": 0.1067809282014276,
       "annual_turnover": 2.3856753010145124,
-      "avg_fit_sharpe": 0.5185669809805572,
-      "cost_drag": 0.002637816676628546
+      "avg_fit_sharpe": 0.5185669809805571,
+      "cost_drag": 0.002637816676628324
     },
     "Equal-Weight": {
       "annual_return": 0.09964880551582889,
-      "annual_volatility": 0.12155405853413119,
-      "sharpe": 0.30754697328185404,
+      "annual_volatility": 0.1215540585341312,
+      "sharpe": 0.30754697328185426,
       "max_drawdown": -0.216630368455072,
       "var_95_1d": 0.011773552410935636,
-      "es_95_1d": 0.015990283886190313,
+      "es_95_1d": 0.015990283886190317,
       "gross_return": 0.10044271946703232,
       "annual_turnover": 0.7215702282166817,
-      "avg_fit_sharpe": 0.4006099326770507,
+      "avg_fit_sharpe": 0.40060993267705075,
       "cost_drag": 0.0007939139512034288
     },
     "Nifty 50": {
@@ -237,9 +237,9 @@
     },
     "Min-Volatility": {
       "annual_return": -0.07463003659498124,
-      "annual_volatility": 0.1425616374233644,
-      "sharpe": -0.9289267815143264,
-      "max_drawdown": -0.21046477060909563,
+      "annual_volatility": 0.14256163742336442,
+      "sharpe": -0.9289267815143263,
+      "max_drawdown": -0.21046477060909574,
       "var_95_1d": 0.01479205862150117,
       "es_95_1d": 0.01964832504900103
     },
@@ -258,6 +258,184 @@
       "max_drawdown": -0.15560104432333544,
       "var_95_1d": 0.01551805192652137,
       "es_95_1d": 0.020035708419952017
+    }
+  },
+  "extras": {
+    "exact_vs_monte_carlo_static": {
+      "Max-Sharpe / Monte Carlo (25,000 draws)": {
+        "in_sample_sharpe": 1.339900640763663,
+        "in_sample_volatility": 0.13383782071570946,
+        "effective_n": 4.278577162734432,
+        "out_of_sample_sharpe_static": -0.717092092579601,
+        "weights": {
+          "RELIANCE": 0.0382,
+          "TCS": 0.0168,
+          "HDFCBANK": 0.0041,
+          "INFY": 0.0001,
+          "ICICIBANK": 0.0067,
+          "HINDUNILVR": 0.0007,
+          "ITC": 0.2737,
+          "LT": 0.1506,
+          "BHARTIARTL": 0.2058,
+          "SUNPHARMA": 0.3032
+        }
+      },
+      "Max-Sharpe / SLSQP (exact)": {
+        "in_sample_sharpe": 1.4297584998235824,
+        "in_sample_volatility": 0.13877644347923956,
+        "effective_n": 3.464516873961425,
+        "out_of_sample_sharpe_static": -0.6251786083572569,
+        "weights": {
+          "RELIANCE": 0.0,
+          "TCS": 0.0,
+          "HDFCBANK": 0.0,
+          "INFY": 0.0,
+          "ICICIBANK": 0.0024,
+          "HINDUNILVR": 0.0,
+          "ITC": 0.239,
+          "LT": 0.0919,
+          "BHARTIARTL": 0.3538,
+          "SUNPHARMA": 0.3129
+        }
+      },
+      "Min-Volatility / Monte Carlo (25,000 draws)": {
+        "in_sample_sharpe": 0.8340119600372334,
+        "in_sample_volatility": 0.11938894971522986,
+        "effective_n": 6.69771022644499,
+        "out_of_sample_sharpe_static": -0.6147676643180527,
+        "weights": {
+          "RELIANCE": 0.0227,
+          "TCS": 0.0847,
+          "HDFCBANK": 0.0828,
+          "INFY": 0.0219,
+          "ICICIBANK": 0.1471,
+          "HINDUNILVR": 0.1831,
+          "ITC": 0.1722,
+          "LT": 0.0203,
+          "BHARTIARTL": 0.0494,
+          "SUNPHARMA": 0.2159
+        }
+      },
+      "Min-Volatility / SLSQP (exact)": {
+        "in_sample_sharpe": 0.8387734778444985,
+        "in_sample_volatility": 0.11824799478521074,
+        "effective_n": 6.71365529792175,
+        "out_of_sample_sharpe_static": -0.7110041188832875,
+        "weights": {
+          "RELIANCE": 0.0096,
+          "TCS": 0.1331,
+          "HDFCBANK": 0.1123,
+          "INFY": 0.0,
+          "ICICIBANK": 0.1076,
+          "HINDUNILVR": 0.1612,
+          "ITC": 0.1838,
+          "LT": 0.0,
+          "BHARTIARTL": 0.0991,
+          "SUNPHARMA": 0.1933
+        }
+      }
+    },
+    "walk_forward_exact_vs_monte_carlo": {
+      "Max-Sharpe, Monte Carlo": {
+        "annual_return": 0.16824207484962383,
+        "annual_volatility": 0.15580748712461298,
+        "sharpe": 0.6590661625452224,
+        "max_drawdown": -0.275781729526003,
+        "var_95_1d": 0.014297679503647949,
+        "es_95_1d": 0.021758468179975607,
+        "avg_fit_sharpe": 1.734497454201012,
+        "annual_turnover": 5.847173386826867
+      },
+      "Max-Sharpe, SLSQP exact": {
+        "annual_return": 0.15319253841090452,
+        "annual_volatility": 0.17261151244674558,
+        "sharpe": 0.5358163440350029,
+        "max_drawdown": -0.29660646969272997,
+        "var_95_1d": 0.016034197111337526,
+        "es_95_1d": 0.02436023325339101,
+        "avg_fit_sharpe": 1.9414728565241834,
+        "annual_turnover": 6.7068565542369765
+      },
+      "Min-Volatility, Monte Carlo": {
+        "annual_return": 0.10414311152479927,
+        "annual_volatility": 0.11740198664931353,
+        "sharpe": 0.34896139388159464,
+        "max_drawdown": -0.2631826637547622,
+        "var_95_1d": 0.011454569764175745,
+        "es_95_1d": 0.015475113617456836,
+        "avg_fit_sharpe": 0.5185669809805571,
+        "annual_turnover": 2.3856753010145124
+      },
+      "Min-Volatility, SLSQP exact": {
+        "annual_return": 0.10029367724115978,
+        "annual_volatility": 0.11770529025549852,
+        "sharpe": 0.31867358844057925,
+        "max_drawdown": -0.27954505815436503,
+        "var_95_1d": 0.011366889620462194,
+        "es_95_1d": 0.015391272491057073,
+        "avg_fit_sharpe": 0.5286814018605693,
+        "annual_turnover": 2.1067329068456306
+      },
+      "Equal-Weight": {
+        "annual_return": 0.09964880551582889,
+        "annual_volatility": 0.1215540585341312,
+        "sharpe": 0.30754697328185426,
+        "max_drawdown": -0.216630368455072,
+        "var_95_1d": 0.011773552410935636,
+        "es_95_1d": 0.015990283886190317,
+        "avg_fit_sharpe": 0.40060993267705075,
+        "annual_turnover": 0.7215702282166817
+      }
+    },
+    "walk_forward_concentration": {
+      "Max-Sharpe, Monte Carlo": {
+        "mean_effective_n": 3.0728008024540987,
+        "median_max_weight": 0.4873663100442073,
+        "share_of_months_above_50pct": 0.3958333333333333,
+        "n_rebalances": 48
+      },
+      "Max-Sharpe, SLSQP exact": {
+        "mean_effective_n": 2.286755521594857,
+        "median_max_weight": 0.5337941815027103,
+        "share_of_months_above_50pct": 0.5833333333333334,
+        "n_rebalances": 48
+      },
+      "Min-Volatility, Monte Carlo": {
+        "mean_effective_n": 6.624343101497284,
+        "median_max_weight": 0.21769427722339807,
+        "share_of_months_above_50pct": 0.0,
+        "n_rebalances": 48
+      },
+      "Min-Volatility, SLSQP exact": {
+        "mean_effective_n": 6.380831987811959,
+        "median_max_weight": 0.22065553504090413,
+        "share_of_months_above_50pct": 0.0,
+        "n_rebalances": 48
+      },
+      "Equal-Weight": {
+        "mean_effective_n": 9.999999999999998,
+        "median_max_weight": 0.1,
+        "share_of_months_above_50pct": 0.0,
+        "n_rebalances": 48
+      }
+    },
+    "risk_free_sensitivity": {
+      "0.065": {
+        "expected_sharpe": 1.734497454201012,
+        "delivered_sharpe": 0.6590661625452224,
+        "equal_weight_sharpe": 0.30754697328185426,
+        "nifty_sharpe": 0.2669457467919856,
+        "static_in_sample": 1.3224592737420655,
+        "static_out_of_sample": -0.717092092579601
+      },
+      "0.055": {
+        "expected_sharpe": 1.8054534916689267,
+        "delivered_sharpe": 0.7483507084164435,
+        "equal_weight_sharpe": 0.3898148968756367,
+        "nifty_sharpe": 0.34484146349744205,
+        "static_in_sample": 1.3971858677712272,
+        "static_out_of_sample": -0.6481721135627934
+      }
     }
   }
 }

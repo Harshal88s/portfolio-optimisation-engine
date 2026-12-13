@@ -59,3 +59,17 @@ def rolling_sharpe(r: pd.Series, risk_free: float, window: int = TRADING_DAYS) -
     """Annualised Sharpe ratio over a trailing window of ``window`` trading days."""
     excess = r - risk_free / TRADING_DAYS
     return excess.rolling(window).mean() / r.rolling(window).std() * np.sqrt(TRADING_DAYS)
+
+
+def effective_n(weights) -> float:
+    """Effective number of holdings, 1 / sum(w^2): 10 for ten equal weights, 1 for a single stock."""
+    w = np.asarray(weights, dtype=float)
+    return float(1.0 / np.sum(w ** 2))
+
+
+def concentration(targets: pd.DataFrame) -> dict:
+    """Concentration of a series of target weights (rows = rebalance dates, columns = stocks)."""
+    eff = 1.0 / (targets ** 2).sum(axis=1)
+    top = targets.max(axis=1)
+    return {"mean_effective_n": float(eff.mean()), "median_max_weight": float(top.median()),
+            "share_of_months_above_50pct": float((top > 0.5).mean()), "n_rebalances": int(len(targets))}

@@ -117,3 +117,41 @@ def test_drawdown_and_rolling_sharpe():
     assert drawdown_series(r).min() == pytest.approx(max_drawdown(r))
     x = pd.Series(np.random.default_rng(6).normal(0.001, 0.01, 300))
     assert rolling_sharpe(x, 0.0, 300).iloc[-1] == pytest.approx(sharpe_ratio(x, 0.0))
+
+
+# ---- exact solver and concentration ---------------------------------------------------------------
+from poe.metrics import concentration, effective_n
+from poe.optimiser import solve_exact, solve_moments
+
+
+def test_exact_min_variance_matches_closed_form_for_uncorrelated_assets():
+    cov = np.diag([0.04, 0.09])                       # min-variance weights are proportional to 1 / variance
+    out = solve_moments(np.array([0.10, 0.12]), cov, 0.05)
+    assert out["min_volatility"] == pytest.approx([0.09 / 0.13, 0.04 / 0.13], abs=1e-6)
+
+
+def test_exact_max_sharpe_matches_closed_form_for_uncorrelated_assets():
+    mu, cov, rf = np.array([0.15, 0.10]), np.diag([0.04, 0.09]), 0.05
+    raw = np.linalg.solve(cov, mu - rf)               # tangency portfolio: w proportional to inv(cov) (mu - rf)
+    out = solve_moments(mu, cov, rf)
+    assert out["max_sharpe"] == pytest.approx(raw / raw.sum(), abs=1e-5)
+
+
+def test_exact_solution_is_long_only_fully_invested_and_beats_random_search():
+    rng = np.random.default_rng(11)
+    rets = pd.DataFrame(rng.normal(0.0005, 0.01, size=(500, 5)), columns=list("ABCDE"))
+    exact = solve_exact(rets, 0.05)
+    table = simulate(rets, 5000, 0.05, 1)
+    for w in exact.values():
+        assert (w >= 0).all() and w.sum() == pytest.approx(1.0)
+    sharpe = lambda w: (w.values @ (rets.mean().values * 252) - 0.05) / np.sqrt(w.values @ (rets.cov().values * 252) @ w.values)
+    assert sharpe(exact["max_sharpe"]) >= table["sharpe"].max() - 1e-9
+    port_vol = lambda w: np.sqrt(w.values @ (rets.cov().values * 252) @ w.values)
+    assert port_vol(exact["min_volatility"]) <= table["volatility"].min() + 1e-9
+
+
+def test_effective_n_and_concentration():
+    assert effective_n([0.25] * 4) == pytest.approx(4.0) and effective_n([1.0, 0.0, 0.0]) == pytest.approx(1.0)
+    t = pd.DataFrame([[0.6, 0.4], [0.5, 0.5], [0.9, 0.1]], columns=["A", "B"])
+    c = concentration(t)
+    assert c["share_of_months_above_50pct"] == pytest.approx(2 / 3) and c["median_max_weight"] == pytest.approx(0.6)

@@ -18,8 +18,9 @@ import pandas as pd
 
 from poe.backtest import annual_turnover, fixed_weight_backtest, split, walk_forward
 from poe.data import load_prices
-from poe.metrics import TRADING_DAYS, annual_return, daily_returns, drawdown_series, rolling_sharpe, summary
-from poe.optimiser import best_portfolios, simulate
+from poe.metrics import (TRADING_DAYS, annual_return, concentration, daily_returns, drawdown_series, effective_n,
+                         rolling_sharpe, summary)
+from poe.optimiser import best_portfolios, simulate, solve_exact
 
 TICKERS = ["RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "INFY.NS", "ICICIBANK.NS",
            "HINDUNILVR.NS", "ITC.NS", "LT.NS", "BHARTIARTL.NS", "SUNPHARMA.NS"]
@@ -31,6 +32,7 @@ N_PORTFOLIOS, SEED = 25_000, 42
 COST = 0.001                         # 0.1% of the value traded, charged at every rebalance
 LOOKBACK = 252                       # walk-forward training window (trading days, ~1 year)
 ROLLING = 252                        # window of the rolling-Sharpe chart
+RISK_FREE_ALT = 0.055                # sensitivity run: recent 91-day T-bill auctions cleared at roughly 5.3% to 5.5%
 
 ROOT = Path(__file__).parent
 OUT = ROOT / "results"
@@ -72,6 +74,123 @@ def label_line_ends(ax, series: dict, fmt):
 
 def stats_row(r: pd.Series) -> dict:
     return summary(r, RISK_FREE)
+
+
+def wf_row(res):
+    """Walk-forward summary row (net of costs) for one walk_forward result."""
+    row = summary(res["net"], RISK_FREE)
+    row["avg_fit_sharpe"] = float(res["fit_sharpe"].mean())
+    row["annual_turnover"] = annual_turnover(res["turnover"], len(res["net"]))
+    return row
+
+
+def run_extras(rets, bench_rets, train, test, assets, static_w, wf):
+    """Exact (SLSQP) solver next to the Monte Carlo pick, weight concentration, and a risk-free sensitivity run.
+
+    Nothing here changes the headline tables above; it only adds sections after them.
+    """
+    out, md = {}, []
+    wf_index = wf["Max-Sharpe"]["net"].index
+
+    # (a) exact solver vs Monte Carlo, fitted on the in-sample period, then held through the test year ----
+    exact = solve_exact(train, RISK_FREE)
+    mu, cov = train.mean().values * TRADING_DAYS, train.cov().values * TRADING_DAYS
+    score = lambda w: float((w.values @ mu - RISK_FREE) / np.sqrt(w.values @ cov @ w.values))
+    vol = lambda w: float(np.sqrt(w.values @ cov @ w.values))
+    mc = {"max_sharpe": static_w["Max-Sharpe"], "min_volatility": static_w["Min-Volatility"]}
+    out["exact_vs_monte_carlo_static"] = {}
+    md += ["**Exact solver (SLSQP) vs the Monte Carlo pick**, both fitted on the in-sample period and then held "
+           "through the out-of-sample year", "",
+           "| Portfolio | Method | In-sample Sharpe (fixed weights, no costs) | In-sample volatility | Effective no. of stocks | Out-of-sample Sharpe, static (after costs) | Weights (0.5% or more) |",
+           "|---|---|---|---|---|---|---|"]
+    for key, label in (("max_sharpe", "Max-Sharpe"), ("min_volatility", "Min-Volatility")):
+        for method, w in (("Monte Carlo (25,000 draws)", mc[key]), ("SLSQP (exact)", exact[key])):
+            oos = summary(fixed_weight_backtest(test, w, COST)["net"], RISK_FREE)["sharpe"]
+            out["exact_vs_monte_carlo_static"][f"{label} / {method}"] = {
+                "in_sample_sharpe": score(w), "in_sample_volatility": vol(w), "effective_n": effective_n(w.values),
+                "out_of_sample_sharpe_static": float(oos), "weights": w.round(4).to_dict()}
+            ws = ", ".join(f"{a} {pct(v)}" for a, v in w.sort_values(ascending=False).items() if v >= 0.005)
+            md.append(f"| {label} | {method} | {score(w):.2f} | {pct(vol(w))} | {effective_n(w.values):.1f} | {oos:.2f} | {ws} |")
+
+    # (b) walk-forward with the exact solver -------------------------------------------------------------
+    ecache = {}
+    def exact_pick(window, key):
+        k = window.index[-1]
+        if k not in ecache:
+            ecache[k] = solve_exact(window, RISK_FREE)
+        return ecache[k][key]
+    wf_exact_max = walk_forward(rets, lambda w: exact_pick(w, "max_sharpe"), LOOKBACK, COST, RISK_FREE)
+    wf_exact_min = walk_forward(rets, lambda w: exact_pick(w, "min_volatility"), LOOKBACK, COST, RISK_FREE)
+    rows = {"Max-Sharpe, Monte Carlo": wf["Max-Sharpe"], "Max-Sharpe, SLSQP exact": wf_exact_max,
+            "Min-Volatility, Monte Carlo": wf["Min-Volatility"], "Min-Volatility, SLSQP exact": wf_exact_min,
+            "Equal-Weight": wf["Equal-Weight"]}
+    out["walk_forward_exact_vs_monte_carlo"], conc = {}, {}
+    md += ["", f"**Walk-forward, exact solver vs Monte Carlo** ({fmt_date(wf_index[0])} to {fmt_date(wf_index[-1])}, "
+               f"after {COST:.1%} costs)", "",
+           "| Portfolio | CAGR | Volatility | Sharpe (net) | Avg in-sample Sharpe at fit | Max drawdown | Traded per year |",
+           "|---|---|---|---|---|---|---|"]
+    for k, res in rows.items():
+        r = wf_row(res)
+        out["walk_forward_exact_vs_monte_carlo"][k] = r
+        conc[k] = concentration(res["targets"])
+        md.append(f"| {k} | {pct(r['annual_return'])} | {pct(r['annual_volatility'])} | {r['sharpe']:.2f} "
+                  f"| {r['avg_fit_sharpe']:.2f} | {pct(r['max_drawdown'])} | {pct(r['annual_turnover'], 0)} |")
+
+    # (c) concentration of the target weights --------------------------------------------------------------
+    out["walk_forward_concentration"] = conc
+    md += ["", "**How concentrated the walk-forward target weights are** (effective number of stocks = 1 / sum of squared "
+               f"weights, so {len(assets)} means equal weight and 1 means a single stock)", "",
+           "| Portfolio | Mean effective no. of stocks | Median largest weight | Months with one stock above 50% |",
+           "|---|---|---|---|"]
+    for k, c in conc.items():
+        md.append(f"| {k} | {c['mean_effective_n']:.1f} | {pct(c['median_max_weight'], 0)} "
+                  f"| {pct(c['share_of_months_above_50pct'], 0)} ({round(c['share_of_months_above_50pct'] * c['n_rebalances'])} of {c['n_rebalances']}) |")
+
+    # (d) risk-free sensitivity ------------------------------------------------------------------------------
+    sens = {}
+    md += ["", f"**Risk-free sensitivity.** The whole study re-run with the rate set to {pct(RISK_FREE_ALT)} instead of "
+               f"{pct(RISK_FREE)}. The Monte Carlo picks are re-selected at each rate", "",
+           "| Risk-free rate | Max-Sharpe: expected Sharpe (avg at fit) | Max-Sharpe: delivered Sharpe (walk-forward, net) "
+           "| Equal-Weight Sharpe | Nifty 50 Sharpe | Max-Sharpe static: in-sample | Max-Sharpe static: out-of-sample |",
+           "|---|---|---|---|---|---|---|"]
+    for rf in (RISK_FREE, RISK_FREE_ALT):
+        cache = {}
+        def pick(window, rf=rf, cache=cache):
+            k = window.index[-1]
+            if k not in cache:
+                cache[k] = best_portfolios(simulate(window, N_PORTFOLIOS, rf, SEED), assets)
+            return cache[k]["max_sharpe"]
+        res = walk_forward(rets, pick, LOOKBACK, COST, rf)
+        w_static = best_portfolios(simulate(train, N_PORTFOLIOS, rf, SEED), assets)["max_sharpe"]
+        s_in = summary(fixed_weight_backtest(train, w_static, COST)["net"], rf)["sharpe"]
+        s_out = summary(fixed_weight_backtest(test, w_static, COST)["net"], rf)["sharpe"]
+        delivered = summary(res["net"], rf)["sharpe"]
+        ew = summary(wf["Equal-Weight"]["net"], rf)["sharpe"]
+        nf = summary(bench_rets.loc[wf_index], rf)["sharpe"]
+        expected = float(res["fit_sharpe"].mean())
+        sens[f"{rf:.3f}"] = {"expected_sharpe": expected, "delivered_sharpe": float(delivered), "equal_weight_sharpe": float(ew),
+                             "nifty_sharpe": float(nf), "static_in_sample": float(s_in), "static_out_of_sample": float(s_out)}
+        md.append(f"| {pct(rf)} | {expected:.2f} | {delivered:.2f} | {ew:.2f} | {nf:.2f} | {s_in:.2f} | {s_out:.2f} |")
+    out["risk_free_sensitivity"] = sens
+    return out, md
+
+
+def weights_chart(targets, assets):
+    """Stacked areas of the walk-forward max-Sharpe target weights: shows how concentrated the optimiser gets."""
+    fig, ax = plt.subplots(figsize=(9, 4.6), dpi=100)
+    cmap = plt.get_cmap("tab10")
+    ax.stackplot(targets.index, [targets[a].values for a in assets], labels=assets,
+                 colors=[cmap(i) for i in range(len(assets))], lw=0)
+    ax.set_ylim(0, 1)
+    ax.yaxis.set_major_formatter(matplotlib.ticker.PercentFormatter(1.0, decimals=0))
+    ax.set_ylabel("Target weight", color=INK_2)
+    ax.set_title(f"Walk-forward max-Sharpe target weights, re-fitted monthly on the trailing {LOOKBACK} days",
+                 fontsize=10.5, loc="left")
+    style(ax)
+    ax.legend(fontsize=7.5, frameon=False, loc="center left", bbox_to_anchor=(1.0, 0.5))
+    fig.tight_layout()
+    fig.savefig(OUT / "walk_forward_weights.png", dpi=170)
+    plt.close(fig)
 
 
 def main():
@@ -260,6 +379,14 @@ def main():
     fig.tight_layout()
     fig.savefig(OUT / "rolling_sharpe.png", dpi=170)
     plt.close(fig)
+
+    # ---- Extras: exact solver, concentration, risk-free sensitivity (appended; headline tables unchanged) --
+    extras, md_extra = run_extras(rets, bench_rets, train, test, assets, static_w, wf)
+    report["extras"] = extras
+    (OUT / "results.json").write_text(json.dumps(report, indent=2, default=float))
+    with open(OUT / "tables.md", "a") as fh:
+        fh.write("\n" + "\n".join(md_extra) + "\n")
+    weights_chart(wf["Max-Sharpe"]["targets"], assets)
 
     print((OUT / "tables.md").read_text())
 
